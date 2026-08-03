@@ -1,4 +1,4 @@
-import { ChannelType, type AutoGroupType, type Channel, type ChannelWSMode, useFetchModel } from '@/api/endpoints/channel';
+import { ChannelType, type AutoGroupType, type Channel, type ChannelWSMode, type CustomHeaderOp, useFetchModel } from '@/api/endpoints/channel';
 import { ProxySelector } from '@/components/modules/proxy-pool/ProxySelector';
 import {
     Select,
@@ -31,6 +31,7 @@ export interface ChannelFormData {
     type: ChannelType;
     base_urls: Channel['base_urls'];
     custom_header: Channel['custom_header'];
+    custom_header_ops: CustomHeaderOp[];
     ws_mode: ChannelWSMode;
     proxy_mode: Channel['proxy_mode'];
     proxy_config_id: number | null;
@@ -221,6 +222,33 @@ export function ChannelForm({
         const curr = formData.custom_header ?? [];
         if (curr.length <= 1) return;
         onFormDataChange({ ...formData, custom_header: curr.filter((_, i) => i !== idx) });
+    };
+
+    // ===== Mod2: header override ops editor =====
+    const handleAddHeaderOp = (op: CustomHeaderOp['op']) => {
+        const curr = formData.custom_header_ops ?? [];
+        const empty: CustomHeaderOp =
+            op === 'set' || op === 'add' ? { op, name: '', value: '' }
+            : op === 'rename' ? { op, name: '', to: '' }
+            : op === 'copy' ? { op, name: '', from: '' }
+            : { op: 'delete', name: '' };
+        onFormDataChange({ ...formData, custom_header_ops: [...curr, empty] });
+    };
+    const handleUpdateHeaderOp = (idx: number, patch: Partial<CustomHeaderOp>) => {
+        const curr = formData.custom_header_ops ?? [];
+        const next = curr.map((h, i) => (i === idx ? ({ ...h, ...patch } as CustomHeaderOp) : h));
+        onFormDataChange({ ...formData, custom_header_ops: next });
+    };
+    const handleRemoveHeaderOp = (idx: number) => {
+        const curr = formData.custom_header_ops ?? [];
+        onFormDataChange({ ...formData, custom_header_ops: curr.filter((_, i) => i !== idx) });
+    };
+    const handleMoveHeaderOp = (idx: number, dir: -1 | 1) => {
+        const curr = [...(formData.custom_header_ops ?? [])];
+        const j = idx + dir;
+        if (j < 0 || j >= curr.length) return;
+        [curr[idx], curr[j]] = [curr[j], curr[idx]];
+        onFormDataChange({ ...formData, custom_header_ops: curr });
     };
 
     return (
@@ -541,6 +569,105 @@ export function ChannelForm({
                                             onClick={() => handleRemoveHeader(idx)}
                                             disabled={(formData.custom_header ?? []).length <= 1}
                                             className="h-8 w-8 p-0 rounded-xl text-muted-foreground hover:text-destructive hover:bg-transparent disabled:opacity-40"
+                                            title="Remove"
+                                        >
+                                            <X className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                                <label className="text-sm font-medium text-card-foreground">
+                                    {t('customHeaderOps')} {(formData.custom_header_ops ?? []).length > 0 ? `(${(formData.custom_header_ops ?? []).length})` : ''}
+                                </label>
+                                <div className="flex items-center gap-1">
+                                    {(['set', 'add', 'rename', 'copy', 'delete'] as const).map((op) => (
+                                        <Button
+                                            key={`add-op-${op}`}
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => handleAddHeaderOp(op)}
+                                            className="h-6 px-2 text-xs text-muted-foreground/70 hover:text-muted-foreground hover:bg-transparent"
+                                        >
+                                            <Plus className="h-3 w-3 mr-1" />
+                                            {op}
+                                        </Button>
+                                    ))}
+                                </div>
+                            </div>
+                            <p className="text-xs text-muted-foreground/70">{t('customHeaderOpsHint')}</p>
+                            <div className="space-y-2">
+                                {(formData.custom_header_ops ?? []).map((opItem, idx) => (
+                                    <div key={`hop-${idx}`} className="flex items-center gap-2">
+                                        <div className="flex items-center gap-1">
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => handleMoveHeaderOp(idx, -1)}
+                                                disabled={idx === 0}
+                                                className="h-8 w-8 p-0 rounded-xl text-muted-foreground hover:bg-transparent disabled:opacity-40"
+                                                title="Up"
+                                            >
+                                                ↑
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => handleMoveHeaderOp(idx, 1)}
+                                                disabled={idx === (formData.custom_header_ops ?? []).length - 1}
+                                                className="h-8 w-8 p-0 rounded-xl text-muted-foreground hover:bg-transparent disabled:opacity-40"
+                                                title="Down"
+                                            >
+                                                ↓
+                                            </Button>
+                                        </div>
+                                        <div className="px-2 py-1 text-xs font-mono bg-muted/40 text-muted-foreground rounded-md min-w-[60px] text-center">
+                                            {opItem.op}
+                                        </div>
+                                        <Input
+                                            type="text"
+                                            value={opItem.name}
+                                            onChange={(e) => handleUpdateHeaderOp(idx, { name: e.target.value } as Partial<CustomHeaderOp>)}
+                                            placeholder={t('customHeaderOpName')}
+                                            className="rounded-xl flex-1"
+                                        />
+                                        {opItem.op === 'set' || opItem.op === 'add' ? (
+                                            <Input
+                                                type="text"
+                                                value={opItem.value}
+                                                onChange={(e) => handleUpdateHeaderOp(idx, { value: e.target.value } as Partial<CustomHeaderOp>)}
+                                                placeholder={t('customHeaderOpValue')}
+                                                className="rounded-xl flex-1"
+                                            />
+                                        ) : opItem.op === 'rename' ? (
+                                            <Input
+                                                type="text"
+                                                value={opItem.to}
+                                                onChange={(e) => handleUpdateHeaderOp(idx, { to: e.target.value } as Partial<CustomHeaderOp>)}
+                                                placeholder={t('customHeaderOpTo')}
+                                                className="rounded-xl flex-1"
+                                            />
+                                        ) : opItem.op === 'copy' ? (
+                                            <Input
+                                                type="text"
+                                                value={opItem.from}
+                                                onChange={(e) => handleUpdateHeaderOp(idx, { from: e.target.value } as Partial<CustomHeaderOp>)}
+                                                placeholder={t('customHeaderOpFrom')}
+                                                className="rounded-xl flex-1"
+                                            />
+                                        ) : null}
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => handleRemoveHeaderOp(idx)}
+                                            className="h-8 w-8 p-0 rounded-xl text-muted-foreground hover:text-destructive hover:bg-transparent"
                                             title="Remove"
                                         >
                                             <X className="h-4 w-4" />

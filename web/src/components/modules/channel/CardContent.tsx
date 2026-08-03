@@ -42,6 +42,7 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
         enabled: channel.enabled,
         base_urls: channel.base_urls?.length ? channel.base_urls : [{ url: '', delay: 0 }],
         custom_header: channel.custom_header ?? [],
+        custom_header_ops: channel.custom_header_ops ?? [],
         ws_mode: channel.ws_mode ?? 'inherit',
         proxy_mode: channel.proxy_mode ?? 'direct',
         proxy_config_id: channel.proxy_config_id ?? null,
@@ -71,6 +72,8 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
     const baseUrlsEqual = (a: Channel['base_urls'] | undefined, b: Channel['base_urls'] | undefined) =>
         JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
     const headersEqual = (a: Channel['custom_header'] | undefined, b: Channel['custom_header'] | undefined) =>
+        JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+    const headerOpsEqual = (a: Channel['custom_header_ops'] | undefined, b: Channel['custom_header_ops'] | undefined) =>
         JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
     const handleUpdate = (event: React.FormEvent<HTMLFormElement>) => {
@@ -105,6 +108,9 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
             req.custom_header = (formData.custom_header ?? [])
                 .map((h) => ({ header_key: h.header_key.trim(), header_value: h.header_value }))
                 .filter((h) => h.header_key && h.header_value !== '');
+        }
+        if (!headerOpsEqual(formData.custom_header_ops, channel.custom_header_ops)) {
+            req.custom_header_ops = formData.custom_header_ops ?? [];
         }
 
 

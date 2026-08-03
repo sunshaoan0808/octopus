@@ -38,6 +38,18 @@ export type CustomHeader = {
     header_value: string;
 };
 
+/**
+ * Mod2: channel-level header override operation
+ * Applied to the outbound request after copyHeaders in relay.go
+ * Op types: 'set' | 'add' | 'rename' | 'copy' | 'delete'
+ */
+export type CustomHeaderOp =
+    | { op: 'set'; name: string; value: string }
+    | { op: 'add'; name: string; value: string }
+    | { op: 'rename'; name: string; to: string }
+    | { op: 'copy'; name: string; from: string }
+    | { op: 'delete'; name: string };
+
 export type ChannelKey = {
     id: number;
     channel_id: number;
@@ -73,6 +85,11 @@ export type Channel = {
     auto_sync: boolean;
     auto_group: AutoGroupType;
     custom_header: CustomHeader[];
+    /**
+     * Mod2: ordered list of header override operations applied to outbound requests.
+     * Empty array or undefined = no overrides.
+     */
+    custom_header_ops: CustomHeaderOp[];
     ws_mode: ChannelWSMode;
     param_override?: string | null;
     match_regex?: string | null;
@@ -82,10 +99,11 @@ export type Channel = {
 };
 
 // Internal type: backend may return null for slice fields; normalize to [] in select()
-type ChannelServer = Omit<Channel, 'base_urls' | 'custom_header' | 'keys'> & {
+type ChannelServer = Omit<Channel, 'base_urls' | 'custom_header' | 'keys' | 'custom_header_ops'> & {
     base_urls: BaseUrl[] | null;
     custom_header: CustomHeader[] | null;
     keys: ChannelKey[] | null;
+    custom_header_ops: CustomHeaderOp[] | null;
 };
 
 /**
@@ -104,6 +122,7 @@ export type CreateChannelRequest = {
     auto_sync?: boolean;
     auto_group?: AutoGroupType;
     custom_header?: CustomHeader[];
+    custom_header_ops?: CustomHeaderOp[];
     ws_mode?: ChannelWSMode;
     param_override?: string | null;
     match_regex?: string | null;
@@ -125,10 +144,10 @@ export type UpdateChannelRequest = {
     auto_sync?: boolean;
     auto_group?: AutoGroupType;
     custom_header?: CustomHeader[];
+    custom_header_ops?: CustomHeaderOp[];
     ws_mode?: ChannelWSMode;
     param_override?: string | null;
     match_regex?: string | null;
-    // keys diff
     keys_to_add?: Array<Pick<ChannelKey, 'enabled' | 'channel_key' | 'remark'>>;
     keys_to_update?: Array<{ id: number; enabled?: boolean; channel_key?: string; remark?: string }>;
     keys_to_delete?: number[];
@@ -168,6 +187,7 @@ export function useChannelList() {
                 managed_source: item.managed_source ?? null,
                 base_urls: item.base_urls ?? [],
                 custom_header: item.custom_header ?? [],
+                custom_header_ops: item.custom_header_ops ?? [],
                 ws_mode: item.ws_mode ?? 'inherit',
                 keys: item.keys ?? [],
                 proxy_mode: item.proxy_mode ?? 'direct',

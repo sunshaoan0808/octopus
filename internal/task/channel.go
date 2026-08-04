@@ -9,6 +9,11 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/log"
 )
 
+// mod3: base_url probe task reads the per-channel health state machine
+// to decide whether to probe. frozen channels are skipped entirely.
+// channels whose NextProbeAt is in the future are skipped.
+// throttled/degraded channels are still probed (so the upstream can
+// recover), but at the cadence the state machine asks for.
 func ChannelBaseUrlDelayTask() {
 	log.Debugf("channel base url delay task started")
 	startTime := time.Now()
@@ -22,7 +27,19 @@ func ChannelBaseUrlDelayTask() {
 		log.Errorf("failed to list channels: %v", err)
 		return
 	}
+	probed, skipped := 0, 0
 	for _, channel := range channels {
+		h, herr := op.ChannelHealthGet(ctx, channel.ID)
+		if herr != nil {
+			log.Warnf("channel=%d health get failed: %v (probing anyway)", channel.ID, herr)
+		}
+		if !op.ChannelHealthShouldProbe(h) {
+			skipped++
+			continue
+		}
 		helper.ChannelBaseUrlDelayUpdate(&channel, ctx)
+		probed++
 	}
+	log.Infof("channel base url delay task done: probed=%d skipped=%d total=%d",
+		probed, skipped, len(channels))
 }

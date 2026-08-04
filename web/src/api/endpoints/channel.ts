@@ -387,6 +387,42 @@ export function useLastSyncTime() {
         refetchInterval: 30000,
     });
 }
+
+/**
+ * mod3: 手动测活 — sends a real chat-completions request to the channel
+ * and returns classification (ok/auth/throttled/upstream/other) + latency.
+ * NOT a periodic probe; only triggered manually by the operator.
+ *
+ * @example
+ * const testChannel = useTestChannel();
+ * testChannel.mutate({ channel_id: 5, prompt: 'ping' });
+ * testChannel.data?.status // 'ok' | 'auth' | 'throttled' | 'upstream' | 'other'
+ */
+export interface TestChannelRequest {
+    channel_id: number;
+    model?: string;
+    prompt?: string;
+}
+
+export interface TestChannelResponse {
+    status: 'ok' | 'auth' | 'throttled' | 'upstream' | 'other';
+    latency_ms: number;
+    upstream_status: number;
+    response_excerpt?: string;
+    error?: string;
+    auto_disabled?: boolean;
+}
+
+export function useTestChannel() {
+    return useMutation({
+        mutationFn: async (data: TestChannelRequest) => {
+            return apiClient.post<TestChannelResponse>('/api/v1/channel/test', data);
+        },
+        onError: (error) => {
+            logger.error('渠道测活失败:', error);
+        },
+    });
+}
 /**
  * 同步渠道 Hook
  * 

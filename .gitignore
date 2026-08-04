@@ -11,3 +11,10 @@ static/out/
 docs/
 CONTEXT.md
 .impeccable.md
+
+# mod3 build artifacts
+/octopus-v0.8.40-mod2-ui
+/octopus-v0.8.40-mod3-ui
+/web/out/
+/static/out/
+/web/node_modules/

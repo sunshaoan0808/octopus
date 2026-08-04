@@ -9,9 +9,10 @@ import {
     Activity,
     TrendingUp,
     Globe,
-    Key
+    Key,
+    FlaskConical,
 } from 'lucide-react';
-import { useUpdateChannel, useDeleteChannel, type Channel, type UpdateChannelRequest } from '@/api/endpoints/channel';
+import { useUpdateChannel, useDeleteChannel, useTestChannel, type Channel, type UpdateChannelRequest } from '@/api/endpoints/channel';
 import {
     MorphingDialogTitle,
     MorphingDialogDescription,
@@ -33,6 +34,16 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
     const { setIsOpen } = useMorphingDialog();
     const updateChannel = useUpdateChannel();
     const deleteChannel = useDeleteChannel();
+    const testChannel = useTestChannel();
+    const [isTesting, setIsTesting] = useState(false);
+    const [testResult, setTestResult] = useState<{
+        status: string;
+        latency_ms: number;
+        upstream_status: number;
+        response_excerpt?: string;
+        error?: string;
+        auto_disabled?: boolean;
+    } | null>(null);
     const requestJump = useJumpStore((state) => state.requestJump);
     const [isEditing, setIsEditing] = useState(false);
     const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -226,6 +237,75 @@ export function CardContent({ channel, stats }: { channel: Channel; stats: Stats
                                     <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
                                         <div>
                                             这是站点账号自动投影生成的托管 channel。请到站点管理中修改账号、分组、模型、代理或启停状态；该页面不再允许直接编辑、删除或启停，避免被后续投影覆盖。
+                                        </div>
+                                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="rounded-xl border-sky-500/30 bg-white/70 text-sky-900 hover:bg-white dark:bg-background/40 dark:text-sky-100"
+                                                disabled={isTesting}
+                                                onClick={() => {
+                                                    setIsTesting(true);
+                                                    setTestResult(null);
+                                                    testChannel.mutate(
+                                                        { channel_id: channel.id, prompt: 'ping' },
+                                                        {
+                                                            onSuccess: (data) => {
+                                                                setTestResult(data);
+                                                                setIsTesting(false);
+                                                                if (data.auto_disabled) {
+                                                                    toast.error('渠道已被自动禁用 (5 次连续 401/403)');
+                                                                } else if (data.status === 'ok') {
+                                                                    toast.success(`测活成功 (${data.latency_ms}ms)`);
+                                                                } else if (data.status === 'auth') {
+                                                                    toast.error('认证失败 (401/403)，请检查 key');
+                                                                } else if (data.status === 'throttled') {
+                                                                    toast.warning('限流 (429)');
+                                                                } else {
+                                                                    toast.warning(`上游异常 (${data.upstream_status})`);
+                                                                }
+                                                            },
+                                                            onError: (err) => {
+                                                                setIsTesting(false);
+                                                                toast.error('测活请求失败: ' + String(err));
+                                                            },
+                                                        }
+                                                    );
+                                                }}
+                                            >
+                                                <FlaskConical className="h-3.5 w-3.5 mr-1" />
+                                                {isTesting ? '测活中...' : '🧪 测活'}
+                                            </Button>
+                                            {testResult ? (
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium',
+                                                        testResult.status === 'ok' && 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100',
+                                                        testResult.status === 'auth' && 'bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100',
+                                                        testResult.status === 'throttled' && 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100',
+                                                        testResult.status === 'upstream' && 'bg-orange-100 text-orange-900 dark:bg-orange-900/40 dark:text-orange-100',
+                                                        testResult.status === 'other' && 'bg-gray-100 text-gray-900 dark:bg-gray-800/40 dark:text-gray-100',
+                                                    )}
+                                                    title={testResult.response_excerpt || testResult.error || ''}
+                                                >
+                                                    <span className="font-mono">{testResult.status}</span>
+                                                    <span className="opacity-60">·</span>
+                                                    <span>{testResult.latency_ms}ms</span>
+                                                    {testResult.upstream_status > 0 ? (
+                                                        <>
+                                                            <span className="opacity-60">·</span>
+                                                            <span>HTTP {testResult.upstream_status}</span>
+                                                        </>
+                                                    ) : null}
+                                                    {testResult.auto_disabled ? (
+                                                        <>
+                                                            <span className="opacity-60">·</span>
+                                                            <span className="font-semibold">已自动禁用</span>
+                                                        </>
+                                                    ) : null}
+                                                </span>
+                                            ) : null}
                                         </div>
                                         {channel.managed_source ? (
                                             <div className="mt-3 flex flex-wrap gap-2">

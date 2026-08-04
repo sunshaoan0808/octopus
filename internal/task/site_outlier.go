@@ -13,6 +13,24 @@ import (
 	"github.com/bestruirui/octopus/internal/utils/log"
 )
 
+// mod3: classify probe HTTP status into the same categories the
+// channel health state machine uses, so outlier recovery decisions
+// share semantics with the per-channel probe scheduler.
+func classifyProbe(status int) model.ChannelHealthProbeClass {
+	switch {
+	case status == 429:
+		return model.ChannelHealthProbeClassThrottled
+	case status == 401 || status == 403:
+		return model.ChannelHealthProbeClassAuth
+	case status >= 500 || status == 0:
+		return model.ChannelHealthProbeClassUpstream
+	case status >= 200 && status < 400:
+		return model.ChannelHealthProbeClassOK
+	default:
+		return model.ChannelHealthProbeClassOther
+	}
+}
+
 // outlierConfig 一轮评估使用的阈值，从 Setting 读取。
 type outlierConfig struct {
 	window            outlierwindow.Config
@@ -134,6 +152,46 @@ func recoverRetired(ctx context.Context, prober channelProber, cfg outlierConfig
 			continue
 		}
 		res := prober.RunCandidate(ctx, *ch, usedKey, modelName)
+		// mod3: also feed the per-channel health state machine. Keep the
+		// historical "consecutive successes → re-enable" semantics, but
+		// stop re-enabling if the probe class is auth-failure or
+		// throttled (mod2 would have caused infinite probe loops here).
+		probeClass := classifyProbe(res.HTTPStatus)
+		if _, autoDisabled, herr := op.ChannelHealthUpdate(ctx, st.ChannelID, op.ChannelHealthProbeResult{
+			StatusCode: res.HTTPStatus,
+			LatencyMs:  int(res.DurationMS),
+			Class:      probeClass,
+		}); herr != nil {
+			log.Warnf("POR health update channel=%d failed: %v", st.ChannelID, herr)
+		} else if autoDisabled {
+			// mod3: auth-failure (401/403, 5+ consecutive) auto-disables the
+			// channel. Persist that on the channel row so it stops getting
+			// traffic immediately, not just on the next task cycle.
+			if err := op.ChannelEnabledManaged(st.ChannelID, false, ctx); err != nil {
+				log.Warnf("POR auth-disable channel=%d failed: %v", st.ChannelID, err)
+			} else {
+				_ = op.SiteChannelOutlierClear(st.ChannelID, ctx)
+				log.Warnf("POR auto-disabled channel=%d (%s) due to auth failure (401/403 streak)",
+					st.ChannelID, ch.Name)
+				continue
+			}
+		}
+		if probeClass == model.ChannelHealthProbeClassThrottled {
+			// mod3: 429 means upstream is rate-limiting. Do NOT count as a
+			// "success streak" — leave the channel retired, skip this round.
+			// The state machine will allow a retry after the freeze window.
+			log.Debugf("POR probe throttled channel=%d (%s) status=%d, skip recovery",
+				st.ChannelID, ch.Name, res.HTTPStatus)
+			continue
+		}
+		if probeClass == model.ChannelHealthProbeClassAuth {
+			// mod3: single 401/403 also blocks re-enable even before the
+			// 5-streak threshold trips. Reset streak so we don't compound.
+			log.Warnf("POR probe auth-failed channel=%d (%s) status=%d, refusing re-enable",
+				st.ChannelID, ch.Name, res.HTTPStatus)
+			// record this probe as a failure in the streak counter
+			res.Success = false
+		}
 		recovered, err := op.SiteChannelOutlierMarkProbe(st.ChannelID, res.Success, cfg.recoverStreak, now, ctx)
 		if err != nil {
 			log.Warnf("POR mark probe channel=%d failed: %v", st.ChannelID, err)

@@ -37,8 +37,10 @@ func Init() {
 		}
 	})
 
-	// 注册基础URL延迟任务
-	Register(TaskBaseUrlDelay, 24*time.Hour, true, ChannelBaseUrlDelayTask)
+	// mod3: base_url probe task registered at 6h base interval (was 24h).
+	// Per-channel cadence is now driven by the health state machine, so
+	// this is just the upper bound; the actual probe rate adapts to failures.
+	Register(TaskBaseUrlDelay, 6*time.Hour, true, ChannelBaseUrlDelayTask)
 
 	// 注册LLM同步任务
 	syncLLMIntervalHours, err := op.SettingGetInt(model.SettingKeySyncLLMInterval)
